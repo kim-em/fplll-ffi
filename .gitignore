@@ -1,0 +1,6 @@
+/.lake
+/build
+/build-fplll
+.DS_Store
+*.swp
+*.olean

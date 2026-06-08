@@ -1,0 +1,3 @@
+[submodule "vendor/fplll"]
+	path = vendor/fplll
+	url = https://github.com/fplll/fplll.git
