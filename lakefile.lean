@@ -1,4 +1,9 @@
-import Lake
+module
+
+public import Lake
+
+public section
+
 open System Lake DSL
 
 /-! # `FPLLL` build configuration
