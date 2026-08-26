@@ -44,19 +44,26 @@ def sysIncludeArgs : Array String :=
     `-L/usr/lib*` entries below would otherwise capture `-lc++` and the link
     would fail with "undefined symbol" references out of `libleanrt.a`.
 
+    The same directory is added as an rpath: linking against the toolchain's
+    libc++ is not enough on its own, because the binary records a bare
+    `libc++.so.1` and the dynamic loader would otherwise resolve that to
+    Ubuntu's copy at run time, turning the link error into an identical
+    `symbol lookup error` on startup.
+
     Resolved by asking the toolchain at config time, so a plain `lake build` on
     Linux works; `-KleanLibDir=...` overrides the probe when `lean` is not on
     `PATH`. -/
 def leanLibDirArgs : Array String :=
   if isOSX then #[] else
     match get_config? leanLibDir with
-    | some d => #[s!"-L{d}"]
+    | some d => #[s!"-L{d}", s!"-Wl,-rpath,{d}"]
     | none =>
       run_io do
         let out ← IO.Process.output { cmd := "lean", args := #["--print-prefix"] }
         if out.exitCode != 0 then
           return (#[] : Array String)
-        return #[s!"-L{out.stdout.trimAscii.toString}/lib"]
+        let d := s!"{out.stdout.trimAscii.toString}/lib"
+        return #[s!"-L{d}", s!"-Wl,-rpath,{d}"]
 
 /-- Dynamic-link args: the locally-built fplll plus system GMP/MPFR and the
     C++ runtime, with rpaths so the executable finds them at run time. -/
