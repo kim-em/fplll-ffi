@@ -62,7 +62,7 @@ private def runCmd (cmd : String) (args : Array String) (cwd : FilePath) : IO Un
 private def brewPrefix : IO (Option String) := do
   if !isOSX then return none
   let out ← IO.Process.output { cmd := "brew", args := #["--prefix"] }
-  return some (if out.exitCode == 0 then out.stdout.trim else "/opt/homebrew")
+  return some (if out.exitCode == 0 then out.stdout.trimAscii.toString else "/opt/homebrew")
 
 private def buildFplll (pkgDir : FilePath) : IO Unit := do
   let src := fplllSrc pkgDir
