@@ -33,6 +33,38 @@ def sysIncludeArgs : Array String :=
   if isOSX then #["-I/opt/homebrew/include", "-I/usr/local/include"]
   else #["-I/usr/include"]
 
+/-- The toolchain's own `lib` directory, named ahead of the `-L/usr/lib*`
+    dirs on Linux.
+
+    `libleanrt.a` references C++20 libc++ internals — `__atomic_wait_native`,
+    `__atomic_notify_one_native`, `__hash_memory` — mangled with the ABI tag of
+    the libc++ the toolchain was built with. Ubuntu's `libc++-dev`, which CI
+    installs for `-stdlib=libc++`, does not carry those symbols, and a
+    command-line `-L` is searched before the driver's own default dirs — so the
+    `-L/usr/lib*` entries below would otherwise capture `-lc++` and the link
+    would fail with "undefined symbol" references out of `libleanrt.a`.
+
+    The same directory is added as an rpath: linking against the toolchain's
+    libc++ is not enough on its own, because the binary records a bare
+    `libc++.so.1` and the dynamic loader would otherwise resolve that to
+    Ubuntu's copy at run time, turning the link error into an identical
+    `symbol lookup error` on startup.
+
+    Resolved by asking the toolchain at config time, so a plain `lake build` on
+    Linux works; `-KleanLibDir=...` overrides the probe when `lean` is not on
+    `PATH`. -/
+def leanLibDirArgs : Array String :=
+  if isOSX then #[] else
+    match get_config? leanLibDir with
+    | some d => #[s!"-L{d}", s!"-Wl,-rpath,{d}"]
+    | none =>
+      run_io do
+        let out ← IO.Process.output { cmd := "lean", args := #["--print-prefix"] }
+        if out.exitCode != 0 then
+          return (#[] : Array String)
+        let d := s!"{out.stdout.trimAscii.toString}/lib"
+        return #[s!"-L{d}", s!"-Wl,-rpath,{d}"]
+
 /-- Dynamic-link args: the locally-built fplll plus system GMP/MPFR and the
     C++ runtime, with rpaths so the executable finds them at run time. -/
 def runtimeLinkArgs : Array String :=
@@ -43,7 +75,8 @@ def runtimeLinkArgs : Array String :=
               "-L/usr/local/lib", "-Wl,-rpath,/usr/local/lib",
               "-lfplll", "-lmpfr", "-lgmp", "-lc++"]
   else
-    base ++ #["-L/usr/lib/x86_64-linux-gnu", "-L/usr/lib/aarch64-linux-gnu",
+    base ++ leanLibDirArgs ++
+            #["-L/usr/lib/x86_64-linux-gnu", "-L/usr/lib/aarch64-linux-gnu",
               "-L/usr/lib64", "-L/usr/lib",
               "-lfplll", "-lmpfr", "-lgmp", "-lc++", "-lpthread"]
 
@@ -62,7 +95,7 @@ private def runCmd (cmd : String) (args : Array String) (cwd : FilePath) : IO Un
 private def brewPrefix : IO (Option String) := do
   if !isOSX then return none
   let out ← IO.Process.output { cmd := "brew", args := #["--prefix"] }
-  return some (if out.exitCode == 0 then out.stdout.trim else "/opt/homebrew")
+  return some (if out.exitCode == 0 then out.stdout.trimAscii.toString else "/opt/homebrew")
 
 private def buildFplll (pkgDir : FilePath) : IO Unit := do
   let src := fplllSrc pkgDir
